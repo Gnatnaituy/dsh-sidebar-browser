@@ -1,8 +1,8 @@
 /**
  * Test for the client half without a browser or DSH: a stub module loader, a
- * small stateful fake host, and a minimal hook runtime so both surfaces really
- * render and the composer → panel handoff, the tab strip, the preview restore
- * and the pick path really run.
+ * small stateful fake host, and a minimal hook runtime so the sidebar tab
+ * really renders and the auto-open, tab strip, preview restore and pick paths
+ * really run.
  *
  * Run with `node resources/test/client-smoke.mjs`.
  */
@@ -457,11 +457,6 @@ const ctx = {
         return () => {}
       },
     })
-    injectedServices.set('sidebarRight', {
-      openTabIn(sessionId, kind, options) {
-        calls.push({ method: 'openTabIn', sessionId, kind, options })
-      },
-    })
     const dispose = callback(injected)
     return typeof dispose === 'function' ? dispose : () => {}
   },
@@ -485,7 +480,9 @@ check('the migration records that it ran', storage.has('dsh-sidebar-browser:migr
 // Give the rest of the suite the empty store it assumes.
 for (const key of ['dsh-sidebar-browser:url', 'dsh-sidebar-browser:ports', 'dsh-sidebar-browser:tabs:legacy-session', 'dsh-sidebar-browser:zoom', 'dsh-sidebar-browser:migrated-from-element-picker']) storage.delete(key)
 
-check('composer seat is claimed', slotRegistrations.some((entry) => entry.definition && entry.definition.name === 'conversation.input.left'))
+// The sidebar tab is the only entry point: the composer's left tool row must
+// stay free of a crosshair button.
+check('the composer is not claimed', !slotRegistrations.some((entry) => entry.definition && entry.definition.name === 'conversation.input.left'))
 check('tab type is registered as a native page', registryCalls.length === 1 && registryCalls[0].kind === 'sidebar-browser', JSON.stringify(registryCalls[0]?.kind))
 // The stock app ships a browser tab of its own under `browser`; an extension
 // registration takes that kind over, which would shadow it (and swallow the
@@ -501,9 +498,21 @@ check('the tab type keeps its frames mounted', registryCalls[0]?.keepMounted ===
 check('tab body is registered under that id', slotRegistrations.some((entry) => entry.definition && entry.definition.name === 'sidebar.right.pane.tab' && entry.definition.key === 'dsh-sidebar-browser'))
 check('tab chip title is registered', slotRegistrations.some((entry) => entry.definition && entry.definition.name === 'sidebar.right.pane.tab.title'))
 
-const pickerComponent = slotRegistrations.find((entry) => entry.definition && entry.definition.name === 'conversation.input.left').component
 const panelComponent = slotRegistrations.find((entry) => entry.definition && entry.definition.name === 'sidebar.right.pane.tab').component
 const titleComponent = slotRegistrations.find((entry) => entry.definition && entry.definition.name === 'sidebar.right.pane.tab.title').component
+
+// The conversation's standard session props — DSH hands them to every
+// session-scoped seat, not just the composer's — so the panel receives the
+// draft and its setter even though the composer hosts no entry of ours.
+let draft = ''
+const draftProps = () => ({
+  useInput: (selector) => selector({ draft: draft }),
+  inputActions: {
+    setDraft(next) {
+      draft = next
+    },
+  },
+})
 
 /**
  * @param {string} sessionId - the conversation the panel is drawn for.
@@ -511,6 +520,7 @@ const titleComponent = slotRegistrations.find((entry) => entry.definition && ent
  * @returns {object} props for the panel body.
  */
 const panelProps = (sessionId, tabId) => ({
+  ...draftProps(),
   sessionId,
   useTabInfo: () => ({
     tab: {
@@ -525,41 +535,15 @@ const panelProps = (sessionId, tabId) => ({
   }),
 })
 
-// --------------------------------------------------------------- the composer
-
-let draft = ''
-const button = await mount(pickerComponent, {
-  sessionId: 's1',
-  useInput: (selector) => selector({ draft: draft }),
-  inputActions: {
-    setDraft(next) {
-      draft = next
-    },
-  },
-})
-check('composer renders its button', find(button.tree, (node) => node.type === 'button') !== undefined)
-find(button.tree, (node) => node.type === 'button').props.onClick()
-await settle(button)
-check('the composer checks the browser before opening anything', calls.some((call) => call.method === 'browser-state' && call.params.sessionId === 's1'))
-const firstOpen = calls.filter((call) => call.method === 'browser-open')
-check('the composer opens the remembered page when the browser is empty', firstOpen.length === 1 && firstOpen[0].params.newTab === true, JSON.stringify(firstOpen[0]?.params))
-const openedTab = calls.find((call) => call.method === 'openTabIn')
-check('clicking the button reveals the browser tab', openedTab !== undefined && openedTab.kind === 'sidebar-browser', JSON.stringify(openedTab))
-
-// With pages already open the button must only reveal — never navigate away
-// from the page the user is working in.
-find(button.tree, (node) => node.type === 'button').props.onClick()
-await settle(button)
-check('a second click opens nothing new', calls.filter((call) => call.method === 'browser-open').length === 1)
-check('a second click still reveals the tab', calls.filter((call) => call.method === 'openTabIn').length === 2)
-
 // ------------------------------------------------------ the panel: live state
 
-const fromComposer = await mount(panelComponent, panelProps('s1'))
-const composerTabs = findAll(fromComposer.tree, byClass('dsh-sb-tab'))
-check('the panel shows the page the composer opened', composerTabs.length === 1, String(composerTabs.length))
-check('the composer’s page is the active one', composerTabs[0].props['data-active'] === 'true')
-check('the composer’s page is framed on a proxy port', String(framesOf(fromComposer.tree)[0].props.src).includes('127.0.0.1:45671'), framesOf(fromComposer.tree)[0].props.src)
+// Opening the tab is the entry point now: mounting the panel opens a page by
+// itself, and that page is what the strip and the frame show.
+const live = await mount(panelComponent, panelProps('s1'))
+const liveTabs = findAll(live.tree, byClass('dsh-sb-tab'))
+check('opening the tab opens a page by itself', liveTabs.length === 1, String(liveTabs.length))
+check('the opened page is the active one', liveTabs[0].props['data-active'] === 'true')
+check('the opened page is framed on a proxy port', String(framesOf(live.tree)[0].props.src).includes('127.0.0.1:45671'), framesOf(live.tree)[0].props.src)
 
 // ------------------------------------------- the panel: opens by itself
 
@@ -570,10 +554,11 @@ storage.set(
   'dsh-sidebar-browser:history',
   JSON.stringify([{ url: 'http://localhost:3000/admin', title: '后台' }]),
 )
+const opensBeforeAuto = calls.filter((call) => call.method === 'browser-open').length
 const auto = await mount(panelComponent, panelProps('s3', 'tab3'))
 check('an empty browser opens the remembered address by itself', findAll(auto.tree, byClass('dsh-sb-tab')).length === 1, String(findAll(auto.tree, byClass('dsh-sb-tab')).length))
 check('no start page is shown when an address is known', find(auto.tree, (node) => node.type === 'form') === undefined)
-check('the composer-less open is not treated as a new page', calls.filter((call) => call.method === 'browser-open').length === 2, String(calls.filter((call) => call.method === 'browser-open').length))
+check('an auto-open is one new page', calls.filter((call) => call.method === 'browser-open').length === opensBeforeAuto + 1, String(calls.filter((call) => call.method === 'browser-open').length))
 
 const browserTabs = browsers.get('s3').tabs
 const frames = framesOf(auto.tree)
@@ -742,17 +727,9 @@ check('a pick from another window is ignored', draft === '', draft)
 const titleText = (tree, text) =>
   findAll(tree, byClass('dsh-sb-tabTitle')).some((node) => String(node.props.children).includes(text))
 
-const panelComposer = await mount(pickerComponent, {
-  sessionId: 's3',
-  useInput: (selector) => selector({ draft: draft }),
-  inputActions: {
-    setDraft(next) {
-      draft = next
-    },
-  },
-})
-check('a composer mounted for another conversation is separate', find(panelComposer.tree, (node) => node.type === 'button') !== undefined)
-
+// The panel itself owns draft writes now: the pick message arrives at the
+// frame's own panel, which appends the placeholder through the standard
+// session props. No composer component has to exist for this to work.
 const picked = visibleFrame()
 dispatchMessage({
   source: picked.contentWindow,
@@ -771,6 +748,16 @@ dispatchMessage({
   data: { __dshPicker: true, source: 'dsh-sidebar-browser-shell', ev: 'picked', domId: 'DOM2', label: '标题' },
 })
 check('a pick from a background page also lands', draft === '[提交订单][DOM1]\n[标题][DOM2]', JSON.stringify(draft))
+
+// The standard input props are optional from the panel's point of view: a host
+// that does not contribute them still renders the tab (only in-draft insertion
+// goes quiet), so a missing writer can never take the browser down.
+const bare = await mount(panelComponent, {
+  ...panelProps('s15', 'tab15'),
+  useInput: undefined,
+  inputActions: undefined,
+})
+check('the panel renders without the input props', findAll(bare.tree, byClass('dsh-sb-tab')).length === 1)
 
 // ------------------------------------------------------- navigation plumbing
 
@@ -876,11 +863,11 @@ const wedged = find(failing.tree, byClass('dsh-sb-busy'))
 check('a failed reopen does not hang on 正在打开…', wedged !== undefined && wedged.props.children === '正在恢复浏览器…', JSON.stringify(wedged?.props.children))
 check('the failure is reported', String(find(failing.tree, byClass('dsh-sb-error'))?.props.children ?? '').includes('host is reloading'), JSON.stringify(find(failing.tree, byClass('dsh-sb-error'))?.props.children))
 // An empty panel has no controls of its own — the address bar lives in the
-// shell — so the way back is the composer button, which must still work.
-const recovery = await mount(pickerComponent, { sessionId: 's14', useInput: (selector) => selector({ draft: '' }), inputActions: { setDraft() {} } })
-find(recovery.tree, (node) => node.type === 'button').props.onClick()
-await settle(recovery)
-check('the composer still opens a page after a failed reopen', browsers.get('s14').tabs.length === 1, JSON.stringify(browsers.get('s14').tabs.map((tab) => tab.url)))
+// shell — so the way back is reopening the tab, which boots again and retries
+// the auto-open.
+await failing.unmount()
+const recovery = await mount(panelComponent, panelProps('s14', 'tab14'))
+check('reopening the tab retries the failed open', browsers.get('s14').tabs.length === 1, JSON.stringify(browsers.get('s14').tabs.map((tab) => tab.url)))
 
 console.log(failures === 0 ? '\nall checks passed' : `\n${failures} check(s) failed`)
 process.exit(failures === 0 ? 0 : 1)
