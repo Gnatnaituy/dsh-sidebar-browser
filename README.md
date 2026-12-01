@@ -93,7 +93,7 @@ npm i -D playwright-core && npm run test:browser    # 真 Chromium 跑完整流�
 | `tunnel-smoke.mjs` | 裸 socket 跑 `Upgrade`：101 握手、`Host` 改写、`Sec-WebSocket-Accept`、双向字节 |
 | `host-smoke.mjs` | `/invoke` 全部方法、标签增删改选、同源共端口 / 异源分端口 / 关闭释放、快照还原、手动分辨率（存储 / 取值域 / 无值兜底）、`read_picked_element` |
 | `client-smoke.mjs` | 装载与页签槽位注册、空则开页（含默认地址与无启动页）、关最后一个标签自动重开（且重开的是屏幕上那一页）、开页失败不卡死、切标签与拾取后不重载、缩放设备与手动分辨率随 URL 还原、拾取去重写入草稿、自定义 scheme（`dsh-app://app`）下帧仍指向 loopback |
-| `browser-e2e.mjs` | 上面全部在真 Chromium 里跑通：视口 / 横竖屏 / 缩放、手输 `400×700` 后媒体查询真的命中、同异源导航分流、手机视口下高亮与拾取、登录自动填入、密码框在元素记录中被抹除、跨站页面里框架同样加载（app 的 `dsh-app://app` 形状） |
+| `browser-e2e.mjs` | 上面全部在真 Chromium 里跑通：视口 / 横竖屏 / 缩放、手输 `400×700` 后媒体查询真的命中、同异源导航分流、手机视口下高亮与拾取、带真实滚动条拾取时页面尺寸不抖动（高亮不制造画布溢出）、登录自动填入、密码框在元素记录中被抹除、跨站页面里框架同样加载（app 的 `dsh-app://app` 形状） |
 
 `npm run screenshots` 生成上架截图。
 
