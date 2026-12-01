@@ -1,7 +1,7 @@
 {
   "name": "dsh-sidebar-browser",
   "version": "0.1.0",
-  "description": "DSH web bundle: a browser in the right sidebar. Browse any site inside a sidebar tab through a per-origin loopback proxy — tabs, zoom, phone and tablet viewports, saved logins — and pick elements into [label][DOMn] references the model reads with a tool.",
+  "description": "A browser in DSH's right sidebar: loopback-proxied pages, element picking into [DOMn] references, tabs and device preview.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
