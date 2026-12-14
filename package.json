@@ -2,6 +2,7 @@
   "name": "dsh-sidebar-browser",
   "version": "0.1.0",
   "description": "A browser in DSH's right sidebar: loopback-proxied pages, element picking into [DOMn] references, tabs and device preview.",
+  "icon": "icon.svg",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -16,6 +17,7 @@
     "resources/chrome.css",
     "resources/chrome.js",
     "cordis.patch.yml",
+    "icon.svg",
     "README.md",
     "LICENSE"
   ],
