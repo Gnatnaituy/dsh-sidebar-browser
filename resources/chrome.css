@@ -270,6 +270,17 @@ button.pick.on {
   padding: 0;
 }
 
+/* Only a device frame that is wider or taller than the pane has anything to
+   scroll. "Fill" mode lays the page out at exactly the pane's size, so a
+   scrollbar there can only come from a stray pixel of overflow — and every
+   scrollbar that appears or disappears changes `clientWidth`/`clientHeight`,
+   which `applyView` turns into a new page size. That is a loop: a 15px-wide
+   scrollbar resizes the page, the page reflows, the overflow flips back, and
+   the page visibly shakes until the pointer stops moving. */
+.canvas:not(.hasFrame) {
+  overflow: hidden;
+}
+
 .canvas.hasFrame {
   padding: 10px;
 }
@@ -302,10 +313,16 @@ button.pick.on {
   background: #ffffff;
 }
 
+/* The highlight is drawn over the page, not into it: it must never add
+   scrollable overflow to the canvas, because that would toggle a scrollbar and
+   feed the page a new size (see `.canvas:not(.hasFrame)` above). Clipping here
+   keeps an element outline or a long selector label from reaching the scroll
+   container; unclipped, a label at the right edge was enough to start the loop. */
 .overlay {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  overflow: hidden;
   z-index: 3;
 }
 

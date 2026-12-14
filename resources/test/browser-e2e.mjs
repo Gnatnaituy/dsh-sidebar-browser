@@ -101,7 +101,15 @@ const panel = http.createServer((_req, res) => {
 await new Promise((resolve) => panel.listen(0, '127.0.0.1', resolve))
 const panelPort = panel.address().port
 
-const browser = await chromium.launch({ ...browserLaunchOptions(), headless: true })
+const browser = await chromium.launch({
+  ...browserLaunchOptions(),
+  headless: true,
+  // Real, space-taking scrollbars. Headless Chromium hides scrollbars by
+  // default, and an overlay scrollbar never changes the client box — which is
+  // precisely the feedback edge the picking-stability checks below look for.
+  // A macOS "Show scroll bars: Always" machine gives the shell this shape.
+  ignoreDefaultArgs: ['--hide-scrollbars'],
+})
 const page = await browser.newPage()
 page.on('console', (message) => {
   if (message.type() === 'error') console.log(`    [page error] ${message.text()}`)
@@ -348,6 +356,67 @@ await page
   .waitForFunction(() => window.shellState.armed !== undefined && window.shellState.armed.armed === false, undefined, { timeout: 10000 })
   .catch(() => {})
 check('picking disarms itself', (await page.evaluate(() => window.shellState.armed && window.shellState.armed.armed)) === false)
+
+// -------------------------------------------------- picking stays still
+
+// The highlight lives inside the scroll container (the frame is scaled there,
+// so its rectangles need no correction). A label or box reaching past the
+// page's right or bottom edge used to give the canvas scrollable overflow; the
+// scrollbar that followed took 15px off `clientWidth`/`clientHeight`, the
+// ResizeObserver handed that smaller box to `applyView`, and the page resized
+// itself under the pointer — a loop that visibly shook the page for as long as
+// the pointer moved. Moving across the whole fixture page must therefore leave
+// the canvas unscrollable and the page at one size.
+await pickDevice('responsive')
+await shell.locator('#pick').click()
+await page
+  .waitForFunction(() => window.shellState.armed !== undefined && window.shellState.armed.armed === true, undefined, { timeout: 10000 })
+  .catch(() => {})
+await shellFrame().evaluate(() => {
+  window.__steady = []
+  function tick() {
+    const canvas = document.getElementById('canvas')
+    const frame = document.getElementById('site')
+    window.__steady.push({
+      cw: canvas.clientWidth,
+      ch: canvas.clientHeight,
+      sw: canvas.scrollWidth,
+      sh: canvas.scrollHeight,
+      size: document.getElementById('size').textContent,
+      pageWidth: frame.contentWindow.innerWidth,
+    })
+    if (window.__steady.length < 600) requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+})
+const fixtureBox = await site.locator('body').boundingBox()
+for (let y = 30; y < Math.min(fixtureBox.height, 500); y += 55) {
+  for (let x = 20; x < Math.min(fixtureBox.width, 1200); x += 45) {
+    await page.mouse.move(fixtureBox.x + x, fixtureBox.y + y)
+    await page.waitForTimeout(12)
+  }
+}
+const steady = await shellFrame().evaluate(() => window.__steady)
+const uniqueSizes = (key) => new Set(steady.map((sample) => sample[key])).size
+check('the picking sweep ran frames', steady.length > 10, String(steady.length))
+check(
+  'picking never makes the canvas scrollable',
+  steady.every((sample) => sample.sw <= sample.cw && sample.sh <= sample.ch),
+  JSON.stringify(steady.filter((sample) => sample.sw > sample.cw || sample.sh > sample.ch).slice(0, 1)),
+)
+check(
+  'picking never resizes the page',
+  uniqueSizes('cw') === 1 && uniqueSizes('ch') === 1 && uniqueSizes('pageWidth') === 1,
+  JSON.stringify({ widths: [...new Set(steady.map((sample) => sample.cw))], heights: [...new Set(steady.map((sample) => sample.ch))] }),
+)
+check(
+  'the size readout stays put while picking',
+  uniqueSizes('size') === 1,
+  JSON.stringify([...new Set(steady.map((sample) => sample.size))]),
+)
+await shell.locator('#pick').click()
+await page.waitForTimeout(150)
+check('leaving picking restores the status line', (await shell.locator('#hint').innerText()) === '就绪')
 
 // ------------------------------------------------- saved logins
 

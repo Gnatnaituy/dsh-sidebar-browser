@@ -428,14 +428,14 @@ function withScheme(text) {
     if (event.key === '`' || event.code === 'Backquote') {
       event.preventDefault()
       event.stopPropagation()
-      if (armed) disarm(true)
+      if (armed) disarm(false)
       else arm()
       return
     }
     if (event.key === 'Escape' && armed) {
       event.preventDefault()
       event.stopPropagation()
-      disarm(true)
+      disarm(false)
     }
   }
 
@@ -518,10 +518,22 @@ function withScheme(text) {
     boxEl.classList.toggle('locked', locked)
     tagEl.classList.toggle('locked', locked)
     tagEl.textContent = describe(el).selector || el.tagName.toLowerCase()
-    var top = rect.top - 18
-    tagEl.style.left = Math.max(2, rect.left) + 'px'
-    tagEl.style.top = (top < 2 ? rect.bottom + 2 : top) + 'px'
+    // The overlay clips at the page edge, so a label positioned from the raw
+    // element rectangle would be cut off whenever the element sits on the
+    // right edge or near the bottom. It has to be unhidden first: a hidden
+    // subtree has no boxes to measure.
     overlay.hidden = false
+    var pageW = viewport.clientWidth
+    var pageH = viewport.clientHeight
+    var tagW = tagEl.offsetWidth
+    var tagH = tagEl.offsetHeight
+    var left = Math.max(2, rect.left)
+    if (pageW > tagW + 4) left = Math.min(left, pageW - tagW - 2)
+    var top = rect.top - tagH - 2
+    if (top < 2) top = rect.bottom + 2
+    if (pageH > tagH + 4) top = Math.min(Math.max(2, top), pageH - tagH - 2)
+    tagEl.style.left = left + 'px'
+    tagEl.style.top = top + 'px'
   }
 
   /**
@@ -1081,7 +1093,9 @@ function withScheme(text) {
   })
 
   pickBtn.addEventListener('click', function () {
-    if (armed) disarm(true)
+    // Not silent: leaving picking has to put the status line back to 就绪, the
+    // same way picking an element does.
+    if (armed) disarm(false)
     else arm()
   })
 
